@@ -19,6 +19,12 @@
 <meta property="og:locale" content="ar_EG">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script>
+  /* recovery links from the admin account land on the store root: hand them to the dashboard */
+  if (location.hash && location.hash.indexOf("type=recovery") > -1 && location.hash.indexOf("access_token") > -1) {
+    location.replace("admin.html" + location.hash);
+  }
+</script>
 <link rel="apple-touch-icon" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
