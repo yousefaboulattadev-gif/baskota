@@ -429,7 +429,11 @@
       body: JSON.stringify({ password: p1 })
     }).then(function(r){
       if (!r.ok) throw new Error("مش قادر أحفظ كلمة السر");
-      return signIn($("email").value.trim() || prompt("اكتب إيميلك") , p1);
+      return fetch(SB_URL + "/auth/v1/user", { headers: { "apikey": SB_KEY, "Authorization": "Bearer " + tok } }).then(function(r2){ return r2.ok ? r2.json() : null; });
+    }).then(function(u){
+      var mail = (u && u.email) || $("email").value.trim();
+      $("email").value = mail;
+      return signIn(mail, p1);
     }).then(function(d){
       S = d; saveSession(); history.replaceState(null, "", location.pathname); enterApp();
     }).catch(function(err){
