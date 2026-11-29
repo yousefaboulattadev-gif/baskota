@@ -312,6 +312,10 @@
   .total-row span{font-size:15px;color:var(--ink-soft)}
   .total-row strong{font-size:23px;font-weight:800}
   .drawer-foot .btn{width:100%}
+  .co{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+  .co input{border:1px solid var(--line);border-radius:11px;padding:10px 12px;font-size:14.5px;font-family:inherit;background:#fff;color:var(--ink);width:100%}
+  .co input:focus{outline:2px solid rgba(217,84,43,.3);outline-offset:1px}
+  .co .span2{grid-column:1/-1}
   .drawer-note{font-size:12.5px;color:var(--muted);text-align:center;margin:10px 0 0;line-height:1.6}
   .clear-cart{display:block;margin:0 auto;background:none;border:0;color:var(--muted);font-size:13px;text-decoration:underline;padding:8px}
 
@@ -562,6 +566,12 @@
   </div>
   <div class="drawer-body" id="cartBody"></div>
   <div class="drawer-foot">
+    <div class="co">
+      <input id="coName" type="text" placeholder="الاسم" autocomplete="name">
+      <input id="coPhone" type="tel" placeholder="رقم الموبايل" autocomplete="tel" inputmode="tel">
+      <input id="coAddr" type="text" class="span2" placeholder="العنوان بالتفصيل (المنطقة، الشارع، رقم العمارة)" autocomplete="street-address">
+      <input id="coNote" type="text" class="span2" placeholder="ملاحظة (اختياري)">
+    </div>
     <div class="total-row"><span>الإجمالي</span><strong id="cartTotal">0 ج.م</strong></div>
     <button class="btn btn-wa" id="sendOrder">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.5 15.3L2 22l4.8-1.4A10 10 0 1 0 12 2zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-2.8.8.8-2.7-.2-.3A8 8 0 1 1 12 20z"/></svg>
@@ -577,6 +587,8 @@
 (function(){
   "use strict";
   var WA = "201044702207";
+  var SB_URL = "https://fmttuvlasypuqdcwkpgr.supabase.co";
+  var SB_KEY = "sb_publishable_jhT-k-6zwqIWp5EHfSJYPw_9WrYBRNd";
   var products = [
     {id:"a1", cat:"air", name:"معطر جو بخاخ لافندر", sub:"٣٠٠ مل — ريحة هادية تدوم", price:85,  img:"images/p1.jpg", tag:"الأكثر مبيعاً", tagClass:"hot"},
     {id:"a2", cat:"air", name:"معطر جو أوتوماتيك فانيليا", sub:"٢٥٠ مل — برشاش تلقائي", price:165, img:"images/p2.jpg"},
@@ -592,6 +604,7 @@
   var grid = document.getElementById("grid");
   var filters = document.getElementById("filters");
   var cart = {};
+  var currentFilter = "all";
 
   try { cart = JSON.parse(localStorage.getItem("baskota_cart") || "{}") || {}; } catch(e){ cart = {}; }
 
@@ -707,6 +720,7 @@
     var chip = e.target.closest(".chip");
     if (chip){
       var f = chip.getAttribute("data-filter");
+      currentFilter = f;
       [].forEach.call(filters.children, function(c){ c.classList.toggle("active", c === chip); });
       render(f);
       return;
@@ -714,6 +728,7 @@
     var cat = e.target.closest(".cat");
     if (cat){
       var cf = cat.getAttribute("data-filter");
+      currentFilter = cf;
       [].forEach.call(filters.children, function(c){ c.classList.toggle("active", c.getAttribute("data-filter") === cf); });
       render(cf);
     }
@@ -728,26 +743,99 @@
     cart = {}; paintCart(); toast("تم تفريغ السلة");
   });
 
-  document.getElementById("sendOrder").addEventListener("click", function(){
+  function orderPayload(){
     var ids = Object.keys(cart).filter(function(k){ return cart[k] > 0; });
-    if (!ids.length){ toast("السلة فاضية"); return; }
-    var lines = ["السلام عليكم 👋", "عايز أطلب من متجر بسكوتة:", ""];
-    ids.forEach(function(id, i){
+    var items = ids.map(function(id){
       var p = products.filter(function(x){ return x.id === id; })[0];
-      lines.push((i+1) + ". " + p.name + " × " + cart[id] + " = " + money(p.price * cart[id]));
+      return { name: p ? p.name : id, qty: cart[id], price: p ? p.price : 0 };
     });
-    lines.push("");
-    lines.push("الإجمالي: " + money(total()));
-    lines.push("");
-    lines.push("الاسم:");
-    lines.push("العنوان:");
-    var url = "https://wa.me/" + WA + "?text=" + encodeURIComponent(lines.join("\n"));
-    window.open(url, "_blank");
+    return {
+      items: items,
+      total: total(),
+      customer_name: (document.getElementById("coName").value || "").trim(),
+      phone: (document.getElementById("coPhone").value || "").trim(),
+      address: (document.getElementById("coAddr").value || "").trim(),
+      note: (document.getElementById("coNote").value || "").trim(),
+      status: "new",
+      source: "site"
+    };
+  }
+
+  function saveOrder(order){
+    if (!window.fetch) return Promise.resolve(false);
+    return fetch(SB_URL + "/rest/v1/orders", {
+      method: "POST",
+      headers: {
+        "apikey": SB_KEY,
+        "Authorization": "Bearer " + SB_KEY,
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal"
+      },
+      body: JSON.stringify(order)
+    }).then(function(r){ return r.ok; }).catch(function(){ return false; });
+  }
+
+  document.getElementById("sendOrder").addEventListener("click", function(){
+    var order = orderPayload();
+    if (!order.items.length){ toast("السلة فاضية"); return; }
+    if (!order.customer_name || !order.phone || !order.address){
+      toast("اكتب الاسم والموبايل والعنوان الأول");
+      var first = !order.customer_name ? "coName" : (!order.phone ? "coPhone" : "coAddr");
+      document.getElementById(first).focus();
+      return;
+    }
+    var btn = this;
+    btn.disabled = true;
+    saveOrder(order).then(function(saved){
+      var lines = ["السلام عليكم 👋", "عايز أطلب من متجر بسكوتة:", ""];
+      order.items.forEach(function(it, i){
+        lines.push((i+1) + ". " + it.name + " × " + it.qty + " = " + money(it.price * it.qty));
+      });
+      lines.push("");
+      lines.push("الإجمالي: " + money(order.total));
+      lines.push("");
+      lines.push("الاسم: " + order.customer_name);
+      lines.push("الموبايل: " + order.phone);
+      lines.push("العنوان: " + order.address);
+      if (order.note) lines.push("ملاحظة: " + order.note);
+      if (!saved) lines.push("");
+      var url = "https://wa.me/" + WA + "?text=" + encodeURIComponent(lines.join("\n"));
+      window.open(url, "_blank");
+      cart = {};
+      paintCart();
+      document.getElementById("coName").value = "";
+      document.getElementById("coPhone").value = "";
+      document.getElementById("coAddr").value = "";
+      document.getElementById("coNote").value = "";
+      closeCart();
+      toast("تم إرسال طلبك ✅");
+      btn.disabled = false;
+    });
   });
+
+  function loadProducts(){
+    if (!window.fetch) return;
+    fetch(SB_URL + "/rest/v1/products?select=id,name,sub,price,cat,img,tag,tag_class&active=eq.true&order=sort.asc", {
+      headers: { "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY }
+    }).then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(rows){
+        if (!rows || !rows.length) return;
+        products = rows.map(function(r){
+          return {
+            id: r.id, cat: r.cat, name: r.name, sub: r.sub || "",
+            price: Number(r.price), img: r.img || "images/p1.jpg",
+            tag: r.tag || "", tagClass: r.tag_class || ""
+          };
+        });
+        render(currentFilter);
+        paintCart();
+      }).catch(function(){});
+  }
 
   document.getElementById("year").textContent = new Date().getFullYear();
   render("all");
   paintCart();
+  loadProducts();
 })();
 </script>
 </body>
